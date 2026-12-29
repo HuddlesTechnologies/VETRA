@@ -72,12 +72,14 @@ Every payout is a row in `payouts`, unique per job (`kind` + the order or delive
 
 | Trigger | Amount |
 |---|---|
-| Vendor cancels an order (`PATCH /api/orders/:id/shipment`) | Everything not yet refunded |
+| Vendor cancels an order before it's delivered (`PATCH /api/orders/:id/shipment`) | Everything not yet refunded; no vendor payout, no commission |
 | Vendor marks an item unavailable | That item; everything if it was the last item |
 | Dispatch cancels before pickup | Everything |
 | Parcel returned to the vendor | Everything (the rider is still paid) |
 | Super Admin manual refund (Payments page) | Any amount up to what's left; a partial refund comes out of the goods, so it also lowers the vendor's payout |
 | Payment too late, or wrong amount | The whole payment |
+
+Nothing is refunded here once escrow has released, because the vendor has been paid: `refundOrder()` refuses. A vendor can't cancel or reopen a delivered order either. Until escrow releases, the buyer uses **Report an issue**, which holds the vendor's money until an admin decides.
 
 - Refunds are capped atomically: `orders.refunded_amount` can never exceed goods + delivery paid for that order.
 - **Refunds are never retried automatically.** Flutterwave's refund call takes no idempotency key, so a refund that timed out may still have gone through. It's recorded as `failed` with that warning, and a Super Admin retries it from the Payments page after checking the Flutterwave dashboard. Refunds go by Flutterwave's transaction id (`payments.provider_transaction_id`). One Flutterwave reports as still pending stays `processing`, and the sweep asks Flutterwave about it every run until it settles.

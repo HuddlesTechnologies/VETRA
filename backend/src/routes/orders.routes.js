@@ -52,6 +52,15 @@ const STATUS_NOTIFY_LABEL = {
 // a vendor might attach later, not a bare status flip).
 const EMAIL_ON_STATUS = new Set(["processing", "shipped", "out_for_delivery", "completed"]);
 
+/** Why a vendor can't change this order any more, or null if they still can. */
+function finalOrderError(order) {
+  if (order.current_status === "cancelled") return "This order is cancelled, so it can't be changed.";
+  if (order.current_status === "completed" || order.escrow_status === "released") {
+    return "This order has been delivered, so it can't be changed or cancelled. If there's a problem with it, contact VETRA support.";
+  }
+  return null;
+}
+
 // Checkout moved to POST /api/payments/checkout (routes/payments.routes.js):
 // orders are now created only once Flutterwave confirms the payment. This
 // stub stays so a cached old cart page fails loudly instead of placing an
@@ -146,7 +155,7 @@ router.patch(
     }
 
     const [owned] = await pool.query(
-      `SELECT o.vendor_id, o.buyer_id, o.tracking_code, o.guest_name, o.guest_email, o.status AS current_status,
+      `SELECT o.vendor_id, o.buyer_id, o.tracking_code, o.guest_name, o.guest_email, o.status AS current_status, o.escrow_status,
               o.delivery_method, o.delivery_address, o.total, o.delivery_fee, o.delivery_code,
               u.name AS buyer_name, u.email AS buyer_email,
               v.store_name AS vendor_store_name,
@@ -160,6 +169,11 @@ router.patch(
     if (owned[0].vendor_id !== req.user.id) {
       return res.status(403).json({ error: "This isn't your order." });
     }
+    // A delivered or cancelled order is final for the vendor, whatever
+    // status they ask for: cancelling one, or reopening it first, would
+    // refund the buyer for money the vendor may already have been paid.
+    const finalError = finalOrderError(owned[0]);
+    if (finalError) return res.status(409).json({ error: finalError });
 
     // Orders placed since the delivery system went live (they carry a
     // delivery_code) can't be marked shipped/delivered by hand unless the
@@ -180,25 +194,30 @@ router.patch(
       await delivery.cancelDeliveryForOrder(req.params.id, { actorUserId: req.user.id, actorRole: "vendor" });
     }
 
+    const sets = ["status = ?", "carrier = ?", "tracking_number = ?"];
     const timestampColumn = STATUS_TIMESTAMP_COLUMN[status];
-    const setClause = timestampColumn
-      ? `status = ?, carrier = ?, tracking_number = ?, ${timestampColumn} = NOW()`
-      : `status = ?, carrier = ?, tracking_number = ?`;
+    if (timestampColumn) sets.push(`${timestampColumn} = NOW()`);
+    // Closed in the same UPDATE as the status, so escrow can never be
+    // released on an order that is being cancelled.
+    if (status === "cancelled") sets.push("escrow_status = 'refunded'");
 
-    await pool.query(`UPDATE orders SET ${setClause} WHERE id = ?`, [
-      status,
-      carrier || null,
-      trackingNumber || null,
-      req.params.id,
-    ]);
+    // Checked again here: the order may have been completed, cancelled or
+    // paid out since it was read above.
+    const [updated] = await pool.query(
+      `UPDATE orders SET ${sets.join(", ")}
+       WHERE id = ? AND status NOT IN ('completed', 'cancelled') AND escrow_status <> 'released'`,
+      [status, carrier || null, trackingNumber || null, req.params.id]
+    );
+    if (updated.affectedRows !== 1) {
+      return res.status(409).json({ error: "This order changed while you were updating it. Refresh and try again." });
+    }
 
     // Delivery no longer releases escrow on the spot. Per
     // buyer-protection.html it releases when the buyer confirms receipt
     // (POST /api/delivery/orders/:id/confirm) or when the auto-confirm
     // window passes (scripts/delivery-cron.js), and an open report on
     // the order holds it until an admin resolves it.
-    if (status === "cancelled" && owned[0].current_status !== "cancelled") {
-      await pool.query(`UPDATE orders SET escrow_status = 'refunded' WHERE id = ? AND escrow_status = 'held'`, [req.params.id]);
+    if (status === "cancelled") {
       await payments.refundOrder(req.params.id, "remaining", "Cancelled by the vendor.");
     }
     if (deliveryRow?.mode === "self") {

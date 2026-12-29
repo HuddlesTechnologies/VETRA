@@ -163,7 +163,7 @@ function buildVendorOrderRow(order) {
       <p class="order-meta">${itemsLabel}, ${formatOrderTimestamp(order.created_at)}</p>
       ${hasTracking ? `<p class="order-tracking-line">${[order.carrier, order.tracking_number].filter(Boolean).join(" · ")}</p>` : ""}
       ${buildDeliveryBox(order)}
-      ${!order.has_delivery_code || order.delivery_mode === "self" ? `<button type="button" class="order-manage-btn">Update shipment</button>` : ""}
+      ${!["completed", "cancelled"].includes(order.status) && (!order.has_delivery_code || order.delivery_mode === "self") ? `<button type="button" class="order-manage-btn">Update shipment</button>` : ""}
     </div>
     <div class="order-side">
       <p class="order-amount">${formatNaira(order.total)}</p>
@@ -254,7 +254,7 @@ const DELIVERY_ACTIONS = {
   },
   cancel: {
     title: "Cancel this order?",
-    body: "The buyer is notified and won't be charged. This can't be undone.",
+    body: "The buyer is notified and refunded in full, and you won't be paid for this order. This can't be undone.",
     confirmLabel: "Cancel order",
     danger: true,
     run: (id) => VetraAPI.request(`/orders/${id}/shipment`, { method: "PATCH", role: "vendor", body: { status: "cancelled" } }),

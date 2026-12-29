@@ -6,8 +6,8 @@
    number on any order row via the "Update shipment" modal, a
    real PATCH /api/orders/:id/shipment (see
    backend/src/routes/orders.routes.js), which also stamps the
-   matching *_at timestamp and releases escrow when the status
-   becomes "completed".
+   matching *_at timestamp. Delivered and cancelled orders are final:
+   the button goes away and the API refuses further changes.
    ========================================================= */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -119,6 +119,11 @@ document.addEventListener("DOMContentLoaded", () => {
         trackingLine.textContent = [carrier, tracking].filter(Boolean).join(" · ");
       } else if (trackingLine) {
         trackingLine.remove();
+      }
+
+      if (status === "completed" || status === "cancelled") {
+        activeRow.querySelector(".order-manage-btn")?.remove();
+        activeRow.querySelector(".order-delivery-box")?.remove();
       }
 
       if (window.VetraVendorOrderFilters) window.VetraVendorOrderFilters.applyVisibility();

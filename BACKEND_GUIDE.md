@@ -492,8 +492,8 @@ Body: `{ rating, text, orderId }`. `400` for a rating outside 1 to 5, empty text
 
 **`PATCH /:id/shipment`** — vendor, ownership-checked.
 Body: `{ status, carrier?, trackingNumber? }`.
-`400` for a status outside the six. `404` not found. `403 {"error": "This isn't your order."}`.
-Side effects: stamps the matching timestamp column (`pending` and `processing` stamp nothing). `completed` additionally sets `escrow_status = 'released'` and `escrow_released_at`. Writes an activity row, notifies the buyer for every status except `pending`, and emails for `processing`, `shipped`, `out_for_delivery`, and `completed` only. A guest order has no account to notify in-app but still gets the email.
+`400` for a status outside the six. `404` not found. `403 {"error": "This isn't your order."}`. `409` once the order is `completed` or `cancelled`, or its escrow has released: those are final for the vendor.
+Side effects: stamps the matching timestamp column (`pending` and `processing` stamp nothing). `completed` leaves escrow `held` (see `DELIVERY_SYSTEM.md`). `cancelled` sets `escrow_status = 'refunded'` and refunds the buyer. Writes an activity row, notifies the buyer for every status except `pending`, and emails for `processing`, `shipped`, `out_for_delivery`, and `completed` only. A guest order has no account to notify in-app but still gets the email.
 
 **`PATCH /:id/items/:itemId/unavailable`** — vendor, ownership-checked.
 Body: `{ reason? }`, free text shown back to the buyer.

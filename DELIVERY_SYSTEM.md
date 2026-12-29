@@ -110,7 +110,7 @@ Every transition is one guarded `UPDATE ... WHERE id = ? AND status IN (...)`, w
 - **Window passes.** The sweep releases any `completed` order whose `delivered_at` is older than `auto_confirm_hours` (48 by default).
 - **Dispute.** If the order has an **open** report (the existing "Report an issue" button), the sweep skips it. Once an admin resolves or dismisses the report, the next sweep releases it.
 
-Vendor marking an order delivered (self-ship) no longer releases escrow on the spot either. Cancelling an order marks its escrow `refunded` and refunds the buyer.
+Vendor marking an order delivered (self-ship) no longer releases escrow on the spot either. Cancelling an order marks its escrow `refunded` and refunds the buyer. A vendor can only cancel before the order is delivered.
 
 Escrow is real money now: the buyer paid through Flutterwave at checkout, and releasing escrow sends the vendor their payout (goods minus commission) by Flutterwave transfer. See `PAYMENTS.md`.
 

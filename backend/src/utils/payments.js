@@ -969,23 +969,30 @@ async function refundableAmount(orderId, db = pool) {
  * Refunds part or all of an order to the card or account the buyer paid with. `amount` is kobo,
  * or 'remaining' for everything not yet refunded. The processing fee is
  * never included: Flutterwave keeps its fee on a refund.
+ *
+ * Refuses (returns null) once escrow has released: the vendor has been
+ * paid by then, so VETRA would be refunding the buyer from its own money.
  */
 async function refundOrder(orderId, amount, reason, { actorUserId = null } = {}) {
   const [[order]] = await pool.query(
-    `SELECT o.id, o.payment_id, o.buyer_id, o.tracking_code, p.reference, p.email, p.channel
+    `SELECT o.id, o.payment_id, o.buyer_id, o.tracking_code, o.escrow_status, p.reference, p.email, p.channel
      FROM orders o JOIN payments p ON p.id = o.payment_id WHERE o.id = ?`,
     [orderId]
   );
   if (!order) return null;
+  if (order.escrow_status === "released") {
+    console.error(`[payments] refund refused on ${orderRef(order)}: the vendor has already been paid`);
+    return null;
+  }
   const remaining = await refundableAmount(orderId);
   const value = amount === "remaining" ? remaining : Math.min(Number(amount), remaining);
   if (!(value > 0)) return null;
 
   // Re-checks the cap atomically, so two refunds racing can't together
-  // exceed what the buyer paid.
+  // exceed what the buyer paid, and that escrow hasn't released meanwhile.
   const [claim] = await pool.query(
     `UPDATE orders SET refunded_amount = refunded_amount + ?
-     WHERE id = ? AND refunded_amount + ? <= delivery_fee +
+     WHERE id = ? AND escrow_status <> 'released' AND refunded_amount + ? <= delivery_fee +
        (SELECT COALESCE(SUM(oi.price_at_purchase * oi.quantity), 0) FROM order_items oi WHERE oi.order_id = ?)`,
     [value, orderId, value, orderId]
   );
